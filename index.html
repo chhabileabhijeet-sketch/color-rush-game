@@ -1,513 +1,979 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Color Rush - Capture the Map</title>
+
+<!-- CrazyGames SDK: Ads integration will be added after approval -->
 <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#2a9fe0;font-family:"Trebuchet MS","Segoe UI",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
-  canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
-  #overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(8,40,80,.62);color:#fff;text-align:center;z-index:5;padding:24px;box-sizing:border-box}
-  #overlay.hide{display:none}
-  #title{font-size:48px;font-weight:900;margin:0;letter-spacing:1px;color:#ffb347;text-shadow:0 4px 0 #c24f00,0 8px 18px rgba(0,0,0,.35)}
-  #msg{margin:0;font-size:17px;line-height:1.45;max-width:320px}
-  #best{font-size:15px;opacity:.85}
-  #btn{font:inherit;font-size:24px;font-weight:900;color:#fff;background:#ff8a1f;border:0;border-radius:18px;padding:14px 46px;box-shadow:0 6px 0 #b85200;cursor:pointer}
-  #btn:active{transform:translateY(4px);box-shadow:0 2px 0 #b85200}
-  #btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
-  /* AD SLOT: put your ad network banner here (bottom of the screen) */
-  #ad{position:fixed;left:0;right:0;bottom:0;height:0;z-index:4}
+*{box-sizing:border-box}
+html,body{
+ margin:0;width:100%;height:100%;overflow:hidden;
+ background:#168ed1;font-family:Trebuchet MS,Arial,sans-serif;
+ touch-action:none;user-select:none
+}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#overlay{
+ position:fixed;inset:0;z-index:5;
+ display:flex;flex-direction:column;align-items:center;
+ justify-content:center;gap:16px;padding:24px;
+ color:white;text-align:center;
+ background:rgba(5,35,75,.75)
+}
+#overlay.hide{display:none}
+#title{
+ font-size:clamp(38px,9vw,60px);font-weight:900;
+ color:#ffbd45;text-shadow:0 5px #a94b00
+}
+#msg{max-width:330px;line-height:1.5;font-size:16px}
+#best{font-size:15px}
+#btn{
+ border:0;border-radius:16px;padding:15px 48px;
+ background:#ff8a1f;color:white;font-size:25px;
+ font-weight:900;box-shadow:0 6px #a84d00
+}
+#btn:active{transform:translateY(4px);box-shadow:0 2px #a84d00}
 </style>
 </head>
-<body>
-<canvas id="c"></canvas>
-<div id="ad"></div>
-<div id="overlay">
-  <h1 id="title">COLOR RUSH</h1>
-  <p id="msg">Swipe (or use arrow keys / WASD) to move. Leave your land, draw a loop and come back home to capture the area. Cut an enemy's tail to eliminate them &mdash; but don't let anyone cut yours!</p>
-  <div id="best"></div>
-  <button id="btn">PLAY</button>
-</div>
-<script>
-(() => {
-'use strict';
-const N = 80;            // map is N x N cells
-const CS = 40;           // world size of one cell
-const WIN = 35;          // % of the map needed to win
-const DIRS = [[1,0],[0,1],[-1,0],[0,-1]];
-const NAMES = ['You','Rani','Danda','Goat','Pixel','Dhamal'];
 
-function mk(top, side, trail){
-  const n = parseInt(top.slice(1),16);
-  return {top, side, trail, rgb:[n>>16&255, n>>8&255, n&255]};
-}
-const PAL = [null,
-  mk('#ff9a2e','#d96a00','#ffd29a'),
-  mk('#2f8cff','#1859c4','#a9d0ff'),
-  mk('#3fcf5f','#1f9440','#b6f0c3'),
-  mk('#ff5fa8','#c92d78','#ffc0dd'),
-  mk('#9b6bff','#6438c7','#d6c4ff'),
-  mk('#ffd23f','#c79a00','#fff0a8')
+<body>
+
+<canvas id="c"></canvas>
+
+<div id="overlay">
+ <div id="title">COLOR RUSH</div>
+ <p id="msg">
+ Swipe or use arrow keys / WASD to move.
+ Leave your land, draw a loop and return home
+ to capture the area. Cut enemy trails to eliminate them!
+ </p>
+ <div id="best"></div>
+ <button id="btn">PLAY</button>
+</div>
+
+<script>
+(()=>{
+"use strict";
+
+// ================= CONFIG =================
+
+const N=80;
+const CS=40;
+const WIN=35;
+const DIRS=[[1,0],[0,1],[-1,0],[0,-1]];
+
+const NAMES=["You","Rani","Danda","Goat","Pixel","Dhamal"];
+
+const COLORS=[
+ null,
+ {top:"#ff9a2e",side:"#d96a00",trail:"#ffd29a"},
+ {top:"#2f8cff",side:"#1859c4",trail:"#a9d0ff"},
+ {top:"#3fcf5f",side:"#1f9440",trail:"#b6f0c3"},
+ {top:"#ff5fa8",side:"#c92d78",trail:"#ffc0dd"},
+ {top:"#9b6bff",side:"#6438c7",trail:"#d6c4ff"},
+ {top:"#ffd23f",side:"#c79a00",trail:"#fff0a8"}
 ];
 
-const cv = document.getElementById('c');
-const ctx = cv.getContext('2d');
-const overlay = document.getElementById('overlay');
-const elTitle = document.getElementById('title');
-const elMsg = document.getElementById('msg');
-const elBest = document.getElementById('best');
-const btn = document.getElementById('btn');
+const cv=document.getElementById("c");
+const ctx=cv.getContext("2d");
 
-let W = 0, H = 0, S = 1, U = 1;
+const overlay=document.getElementById("overlay");
+const title=document.getElementById("title");
+const msg=document.getElementById("msg");
+const bestEl=document.getElementById("best");
+const btn=document.getElementById("btn");
+
+let W=0,H=0,S=1,U=1;
+
 function resize(){
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  W = cv.width = Math.floor(innerWidth * dpr);
-  H = cv.height = Math.floor(innerHeight * dpr);
-  S = Math.min(W, H) / (14 * CS);
-  U = Math.min(W, H) / 390;
+ const dpr=Math.min(devicePixelRatio||1,2);
+ W=cv.width=Math.floor(innerWidth*dpr);
+ H=cv.height=Math.floor(innerHeight*dpr);
+ S=Math.min(W,H)/(14*CS);
+ U=Math.min(W,H)/390;
 }
-addEventListener('resize', resize);
+addEventListener("resize",resize);
 resize();
 
-// ---------- state ----------
-let owner = new Uint8Array(N*N);
-let trail = new Uint8Array(N*N);
-let counts = new Int32Array(8);
-let ents = [], player = null;
-let state = 'menu';
-let cam = {x:N*CS/2, y:N*CS/2};
-let particles = [], popups = [];
-let streak = 0, streakT = 0;
-let mmT = 0;
-const mm = document.createElement('canvas'); mm.width = mm.height = N;
-const mmx = mm.getContext('2d');
-const mmData = mmx.createImageData(N, N);
+// ================= GAME STATE =================
 
-let best = 0;
-try { best = +localStorage.getItem('colorrush_best') || 0; } catch(e){}
+let owner=new Uint8Array(N*N);
+let trail=new Uint8Array(N*N);
+let counts=new Int32Array(8);
 
-const rand = n => Math.floor(Math.random() * n);
+let players=[];
+let player=null;
 
-// ---------- audio ----------
-let actx = null;
-function beep(freq, dur, type, vol){
-  try{
-    if(!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type || 'sine'; o.frequency.value = freq;
-    g.gain.value = vol || .06;
-    g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + dur);
-    o.connect(g); g.connect(actx.destination);
-    o.start(); o.stop(actx.currentTime + dur);
-  }catch(e){}
+let state="menu";
+let cam={x:N*CS/2,y:N*CS/2};
+
+let particles=[];
+let popups=[];
+let best=0;
+
+try{
+ best=Number(localStorage.getItem("colorrush_best"))||0;
+}catch(e){}
+
+bestEl.textContent="Best score: "+(best/10)+"%";
+
+const rand=n=>Math.floor(Math.random()*n);
+const pct=e=>counts[e.id]/(N*N)*100;
+
+// ================= AUDIO =================
+
+let audio=null;
+
+function beep(freq=440,dur=.1){
+ try{
+  if(!audio)audio=new(window.AudioContext||window.webkitAudioContext)();
+  if(audio.state==="suspended")audio.resume();
+
+  const osc=audio.createOscillator();
+  const gain=audio.createGain();
+
+  osc.frequency.value=freq;
+  gain.gain.value=.05;
+
+  osc.connect(gain);
+  gain.connect(audio.destination);
+
+  osc.start();
+  gain.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+dur);
+  osc.stop(audio.currentTime+dur);
+ }catch(e){}
 }
 
-// ---------- game setup ----------
+// ================= PLAYERS =================
+
+function makePlayer(id){
+ return{
+  id,
+  name:NAMES[id-1],
+  bot:id!==1,
+  x:0,y:0,dir:0,
+  queue:[],
+  progress:0,
+  speed:id===1?5.2:4.3,
+  trail:[],
+  alive:true,
+  respawn:0,
+  kills:0,
+  home:{x:0,y:0},
+  plan:null
+ };
+}
+
 function recount(){
-  counts.fill(0);
-  for(let i = 0; i < owner.length; i++) counts[owner[i]]++;
-}
-const pct = e => counts[e.id] / (N*N) * 100;
-
-function makeEnt(id){
-  return {id, name:NAMES[id-1], isBot:id !== 1, cx:0, cy:0, dir:0, q:[], prog:0,
-          speed:id === 1 ? 5.2 : 4.3, trail:[], alive:true, respawn:0, kills:0,
-          plan:null, home:{x:0,y:0}};
+ counts.fill(0);
+ for(let i=0;i<owner.length;i++){
+  counts[owner[i]]++;
+ }
 }
 
 function spawn(e){
-  let x = 0, y = 0, ok = false;
-  for(let k = 0; k < 300 && !ok; k++){
-    x = 5 + rand(N-10); y = 5 + rand(N-10); ok = true;
-    for(let j = -3; j <= 3 && ok; j++)
-      for(let i = -3; i <= 3; i++){
-        const c = (y+j)*N + x+i;
-        if(owner[c] || trail[c]){ ok = false; break; }
-      }
+ let x=0,y=0;
+
+ for(let k=0;k<300;k++){
+  x=5+rand(N-10);
+  y=5+rand(N-10);
+
+  let ok=true;
+
+  for(let j=-3;j<=3;j++){
+   for(let i=-3;i<=3;i++){
+    if(owner[(y+j)*N+x+i]||trail[(y+j)*N+x+i]){
+     ok=false;
+    }
+   }
   }
-  for(let j = -1; j <= 1; j++) for(let i = -1; i <= 1; i++) owner[(y+j)*N + x+i] = e.id;
-  e.cx = x; e.cy = y; e.dir = rand(4); e.q = []; e.prog = 0;
-  e.alive = true; e.trail = []; e.plan = null; e.home = {x, y};
-  recount();
+
+  if(ok)break;
+ }
+
+ for(let j=-1;j<=1;j++){
+  for(let i=-1;i<=1;i++){
+   owner[(y+j)*N+x+i]=e.id;
+  }
+ }
+
+ e.x=x;
+ e.y=y;
+ e.dir=rand(4);
+ e.queue=[];
+ e.progress=0;
+ e.trail=[];
+ e.alive=true;
+ e.home={x,y};
+ e.plan=null;
+
+ recount();
 }
+
+// ================= GAME START =================
 
 function newGame(){
-  owner.fill(0); trail.fill(0);
-  ents = []; particles = []; popups = []; streak = 0;
-  for(let id = 1; id <= 6; id++){ const e = makeEnt(id); ents.push(e); spawn(e); }
-  player = ents[0];
-  cam.x = (player.cx + .5) * CS; cam.y = (player.cy + .5) * CS;
-  state = 'play';
-  overlay.classList.add('hide');
+ owner.fill(0);
+ trail.fill(0);
+ counts.fill(0);
+
+ players=[];
+ particles=[];
+ popups=[];
+
+ for(let i=1;i<=6;i++){
+  const e=makePlayer(i);
+  players.push(e);
+  spawn(e);
+ }
+
+ player=players[0];
+
+ cam.x=(player.x+.5)*CS;
+ cam.y=(player.y+.5)*CS;
+
+ state="play";
+ overlay.classList.add("hide");
+
+ beep(520,.12);
 }
+
+// ================= GAME OVER =================
 
 function endGame(won){
-  state = won ? 'win' : 'over';
-  const p = Math.round(pct(player) * 10) / 10;
-  const score = Math.round(p * 10);
-  if(score > best){ best = score; try{ localStorage.setItem('colorrush_best', best); }catch(e){} }
-  elTitle.textContent = won ? 'YOU WIN!' : 'GAME OVER';
-  elMsg.textContent = (won ? 'You captured ' : 'You held ') + p + '% of the map with ' + player.kills + ' elimination' + (player.kills === 1 ? '' : 's') + '.';
-  elBest.textContent = 'Best score: ' + best;
-  btn.textContent = 'PLAY AGAIN';
-  setTimeout(() => { if(state !== 'play') overlay.classList.remove('hide'); }, won ? 600 : 900);
+ state=won?"win":"over";
+
+ const score=Math.round(pct(player)*10);
+
+ if(score>best){
+  best=score;
+  try{
+   localStorage.setItem("colorrush_best",best);
+  }catch(e){}
+ }
+
+ title.textContent=won?"YOU WIN!":"GAME OVER";
+
+ msg.textContent=
+  "You captured "+pct(player).toFixed(1)+
+  "% of the map. Eliminations: "+player.kills;
+
+ bestEl.textContent="Best score: "+(best/10)+"%";
+ btn.textContent="PLAY AGAIN";
+
+ setTimeout(()=>{
+  if(state!=="play")overlay.classList.remove("hide");
+ },500);
 }
 
-// ---------- rules ----------
-function burst(cx, cy, color){
-  for(let i = 0; i < 22; i++){
-    const a = Math.random() * 6.283, v = 80 + Math.random() * 260;
-    particles.push({x:(cx+.5)*CS, y:(cy+.5)*CS, vx:Math.cos(a)*v, vy:Math.sin(a)*v, life:.7 + Math.random()*.5, color});
-  }
-}
-function popup(text){ popups.push({text, t:0}); if(popups.length > 3) popups.shift(); }
+// ================= EFFECTS =================
 
-function die(e, killer){
-  if(!e.alive) return;
-  e.alive = false;
-  for(const c of e.trail) trail[c] = 0;
-  e.trail = [];
-  for(let i = 0; i < owner.length; i++) if(owner[i] === e.id) owner[i] = 0;
-  burst(e.cx, e.cy, PAL[e.id].top);
-  if(killer){
-    killer.kills++;
-    if(killer === player){
-      streak++; streakT = 6;
-      popup(streak >= 2 ? 'KILLING STREAK!' : 'ELIMINATED ' + e.name.toUpperCase());
-      beep(660, .25, 'square', .05);
-    }
-  }
-  if(e.isBot) e.respawn = 3; else endGame(false);
-  recount();
-  beep(120, .3, 'sawtooth', .07);
+function burst(x,y,color){
+ for(let i=0;i<18;i++){
+  const a=Math.random()*Math.PI*2;
+  const v=80+Math.random()*200;
+
+  particles.push({
+   x:(x+.5)*CS,
+   y:(y+.5)*CS,
+   vx:Math.cos(a)*v,
+   vy:Math.sin(a)*v,
+   life:1,
+   color
+  });
+ }
 }
+
+function popup(text){
+ popups.push({text,t:0});
+}
+
+// ================= ELIMINATION =================
+
+function die(e,killer){
+ if(!e.alive)return;
+
+ e.alive=false;
+
+ for(const c of e.trail)trail[c]=0;
+ e.trail=[];
+
+ for(let i=0;i<owner.length;i++){
+  if(owner[i]===e.id)owner[i]=0;
+ }
+
+ burst(e.x,e.y,COLORS[e.id].top);
+
+ if(killer){
+  killer.kills++;
+
+  if(killer===player){
+   popup("ELIMINATED "+e.name.toUpperCase());
+   beep(700,.2);
+  }
+ }
+
+ if(e.bot){
+  e.respawn=3;
+ }else{
+  endGame(false);
+ }
+
+ recount();
+}
+
+// ================= CAPTURE AREA =================
 
 function closeLoop(e){
-  const id = e.id, before = counts[id];
-  for(const c of e.trail){ owner[c] = id; trail[c] = 0; }
-  e.trail = [];
-  const seen = new Uint8Array(N*N), q = new Int32Array(N*N);
-  let qh = 0, qt = 0;
-  const push = c => { if(!seen[c] && owner[c] !== id){ seen[c] = 1; q[qt++] = c; } };
-  for(let i = 0; i < N; i++){ push(i); push((N-1)*N + i); push(i*N); push(i*N + N-1); }
-  while(qh < qt){
-    const c = q[qh++], x = c % N, y = (c / N) | 0;
-    if(x > 0) push(c-1);
-    if(x < N-1) push(c+1);
-    if(y > 0) push(c-N);
-    if(y < N-1) push(c+N);
+ const id=e.id;
+ const before=counts[id];
+
+ for(const c of e.trail){
+  owner[c]=id;
+  trail[c]=0;
+ }
+
+ e.trail=[];
+
+ const seen=new Uint8Array(N*N);
+ const q=new Int32Array(N*N);
+
+ let head=0,tail=0;
+
+ function push(c){
+  if(!seen[c]&&owner[c]!==id){
+   seen[c]=1;
+   q[tail++]=c;
   }
-  for(let c = 0; c < N*N; c++) if(!seen[c] && owner[c] !== id) owner[c] = id;
-  recount();
-  const gain = counts[id] - before;
-  if(e === player){
-    beep(520, .12, 'triangle', .07);
-    if(gain >= 260) popup('GOAT!');
-    else if(gain >= 90) popup('IMPRESSIVE!');
-    else if(gain >= 30) popup('NICE!');
-    if(pct(player) >= WIN) endGame(true);
-  }
+ }
+
+ for(let i=0;i<N;i++){
+  push(i);
+  push((N-1)*N+i);
+  push(i*N);
+  push(i*N+N-1);
+ }
+
+ while(head<tail){
+  const c=q[head++];
+  const x=c%N;
+  const y=(c/N)|0;
+
+  if(x>0)push(c-1);
+  if(x<N-1)push(c+1);
+  if(y>0)push(c-N);
+  if(y<N-1)push(c+N);
+ }
+
+ for(let c=0;c<N*N;c++){
+  if(!seen[c]&&owner[c]!==id)owner[c]=id;
+ }
+
+ recount();
+
+ const gain=counts[id]-before;
+
+ if(e===player){
+  if(gain>200)popup("GOAT!");
+  else if(gain>80)popup("IMPRESSIVE!");
+  else if(gain>25)popup("NICE!");
+
+  beep(520,.15);
+
+  if(pct(player)>=WIN)endGame(true);
+ }
 }
+
+// ================= BOT AI =================
+
+function setDir(e,d){
+ if(d!==e.dir&&d!==((e.dir+2)&3)){
+  e.queue=[d];
+ }
+}
+
+function safe(e,d){
+ const x=e.x+DIRS[d][0];
+ const y=e.y+DIRS[d][1];
+
+ return x>=0&&y>=0&&x<N&&y<N&&trail[y*N+x]!==e.id;
+}
+
+function makePlan(e){
+ const d=rand(4);
+ const side=(d+(Math.random()<.5?1:3))&3;
+
+ const a=3+rand(8);
+ const b=3+rand(8);
+
+ e.plan={
+  i:0,
+  out:false,
+  segs:[
+   {d,left:a},
+   {d:side,left:b},
+   {d:(d+2)&3,left:a+2},
+   {d:(side+2)&3,left:Infinity}
+  ]
+ };
+}
+
+function think(e){
+ const inside=owner[e.y*N+e.x]===e.id;
+
+ let want=e.dir;
+
+ if(e.plan){
+  if(inside){
+   if(e.plan.out)e.plan=null;
+  }else{
+   e.plan.out=true;
+  }
+ }
+
+ if(!e.plan&&inside&&e.trail.length===0){
+  makePlan(e);
+ }
+
+ if(e.plan){
+  const P=e.plan;
+  let seg=P.segs[P.i];
+
+  if(!inside){
+   if(seg.left<=0&&P.i<P.segs.length-1){
+    P.i++;
+    seg=P.segs[P.i];
+   }
+   seg.left--;
+  }
+
+  want=seg.d;
+ }else if(!inside){
+  let bx=e.home.x;
+  let by=e.home.y;
+
+  let bestDist=9999;
+
+  for(let c=0;c<N*N;c++){
+   if(owner[c]===e.id){
+    const x=c%N;
+    const y=(c/N)|0;
+    const d=Math.abs(x-e.x)+Math.abs(y-e.y);
+
+    if(d<bestDist){
+     bestDist=d;
+     bx=x;
+     by=y;
+    }
+   }
+  }
+
+  e.home={x:bx,y:by};
+
+  const dx=bx-e.x;
+  const dy=by-e.y;
+
+  want=Math.abs(dx)>Math.abs(dy)?
+   (dx>0?0:2):(dy>0?1:3);
+ }
+
+ if(want===((e.dir+2)&3))want=e.dir;
+
+ if(!safe(e,want)){
+  const options=[0,1,2,3].filter(d=>
+   d!==((e.dir+2)&3)&&safe(e,d)
+  );
+
+  if(options.length){
+   want=options[rand(options.length)];
+   e.plan=null;
+  }
+ }
+
+ setDir(e,want);
+}
+
+// ================= MOVEMENT =================
 
 function step(e){
-  if(e.isBot) think(e);
-  while(e.q.length){
-    const d = e.q.shift();
-    if(d !== e.dir && d !== ((e.dir + 2) & 3)){ e.dir = d; break; }
+ if(e.bot)think(e);
+
+ while(e.queue.length){
+  const d=e.queue.shift();
+
+  if(d!==e.dir&&d!==((e.dir+2)&3)){
+   e.dir=d;
+   break;
   }
-  const nx = e.cx + DIRS[e.dir][0], ny = e.cy + DIRS[e.dir][1];
-  if(nx < 0 || ny < 0 || nx >= N || ny >= N){ e.prog = 0; return; }   // walls just block you
-  e.cx = nx; e.cy = ny;
-  const c = ny * N + nx;
-  const t = trail[c];
-  if(t){
-    if(t === e.id){ die(e, null); return; }
-    die(ents[t-1], e);
+ }
+
+ const nx=e.x+DIRS[e.dir][0];
+ const ny=e.y+DIRS[e.dir][1];
+
+ if(nx<0||ny<0||nx>=N||ny>=N){
+  e.progress=0;
+  return;
+ }
+
+ e.x=nx;
+ e.y=ny;
+
+ const c=ny*N+nx;
+ const t=trail[c];
+
+ if(t){
+  if(t===e.id){
+   die(e,null);
+   return;
   }
-  if(owner[c] === e.id){
-    if(e.trail.length) closeLoop(e);
-  } else {
-    trail[c] = e.id;
-    e.trail.push(c);
-  }
+
+  die(players[t-1],e);
+ }
+
+ if(owner[c]===e.id){
+  if(e.trail.length)closeLoop(e);
+ }else{
+  trail[c]=e.id;
+  e.trail.push(c);
+ }
 }
 
-// ---------- bot brain ----------
-function setDir(e, d){ if(d !== e.dir && d !== ((e.dir + 2) & 3)) e.q = [d]; }
-function safe(e, d){
-  const x = e.cx + DIRS[d][0], y = e.cy + DIRS[d][1];
-  return x >= 0 && y >= 0 && x < N && y < N && trail[y*N + x] !== e.id;
-}
-function pickHome(e){
-  if(owner[e.home.y*N + e.home.x] === e.id) return;
-  let bd = 1e9;
-  for(let c = 0; c < N*N; c++) if(owner[c] === e.id){
-    const x = c % N, y = (c / N) | 0, d = Math.abs(x - e.cx) + Math.abs(y - e.cy);
-    if(d < bd){ bd = d; e.home = {x, y}; }
-  }
-}
-function makePlan(e){
-  const d = rand(4), side = (d + (Math.random() < .5 ? 1 : 3)) & 3;
-  const a = 3 + rand(8), b = 3 + rand(8);
-  e.plan = {i:0, out:false, segs:[
-    {d, left:a}, {d:side, left:b}, {d:(d + 2) & 3, left:a + 2}, {d:(side + 2) & 3, left:Infinity}
-  ]};
-}
-function think(e){
-  const id = e.id, inside = owner[e.cy*N + e.cx] === id;
-  // hunt: charge at an enemy tail that is close and straight ahead
-  let bestD = -1, bk = 99;
-  for(let d = 0; d < 4; d++){
-    if(d === ((e.dir + 2) & 3)) continue;
-    for(let k = 1; k <= 7; k++){
-      const x = e.cx + DIRS[d][0]*k, y = e.cy + DIRS[d][1]*k;
-      if(x < 0 || y < 0 || x >= N || y >= N) break;
-      const t = trail[y*N + x];
-      if(t === id) break;
-      if(t){ if(k < bk){ bk = k; bestD = d; } break; }
-    }
-  }
-  if(bestD >= 0 && e.trail.length < 14 && Math.random() < .6){ setDir(e, bestD); e.plan = null; return; }
+// ================= UPDATE =================
 
-  if(e.plan){
-    if(inside){ if(e.plan.out) e.plan = null; } else e.plan.out = true;
-  }
-  if(!e.plan && inside && e.trail.length === 0) makePlan(e);
-
-  let want = e.dir;
-  if(e.plan){
-    const P = e.plan;
-    let s = P.segs[P.i];
-    if(!inside){
-      if(s.left <= 0 && P.i < P.segs.length - 1){ P.i++; s = P.segs[P.i]; }
-      s.left--;
-    }
-    want = s.d;
-  } else if(!inside){
-    pickHome(e);
-    const dx = e.home.x - e.cx, dy = e.home.y - e.cy;
-    const dh = dx > 0 ? 0 : 2, dv = dy > 0 ? 1 : 3;
-    want = Math.abs(dx) >= Math.abs(dy) ? dh : dv;
-    if(dx === 0) want = dv; else if(dy === 0) want = dh;
-    if(!safe(e, want)) want = want === dh ? dv : dh;
-  }
-  if(want === ((e.dir + 2) & 3)) want = e.dir;
-  if(!safe(e, want)){
-    const opts = [0,1,2,3].filter(d => d !== ((e.dir + 2) & 3) && safe(e, d));
-    if(opts.length){ want = opts[rand(opts.length)]; if(!inside) e.plan = null; }
-  }
-  setDir(e, want);
-}
-
-// ---------- update ----------
 function update(dt){
-  if(streakT > 0){ streakT -= dt; if(streakT <= 0) streak = 0; }
-  if(state === 'play'){
-    for(const e of ents){
-      if(e.alive){
-        e.prog += e.speed * dt;
-        let guard = 0;
-        while(e.prog >= 1 && e.alive && guard++ < 3){ e.prog -= 1; step(e); }
-      } else if(e.isBot){
-        e.respawn -= dt;
-        if(e.respawn <= 0 && state === 'play') spawn(e);
-      }
+ if(state==="play"){
+  for(const e of players){
+   if(e.alive){
+    e.progress+=e.speed*dt;
+
+    let guard=0;
+
+    while(e.progress>=1&&e.alive&&guard++<3){
+     e.progress-=1;
+     step(e);
     }
+   }else if(e.bot){
+    e.respawn-=dt;
+
+    if(e.respawn<=0&&state==="play"){
+     spawn(e);
+    }
+   }
   }
-  const px = (player.cx + .5 + DIRS[player.dir][0] * Math.min(player.prog, 1)) * CS;
-  const py = (player.cy + .5 + DIRS[player.dir][1] * Math.min(player.prog, 1)) * CS;
-  const k = 1 - Math.pow(.0005, dt);
-  cam.x += (px - cam.x) * k; cam.y += (py - cam.y) * k;
-  for(const p of particles){ p.x += p.vx*dt; p.y += p.vy*dt; p.vx *= .96; p.vy *= .96; p.life -= dt; }
-  particles = particles.filter(p => p.life > 0);
-  for(const p of popups) p.t += dt;
-  popups = popups.filter(p => p.t < 1.4);
-  mmT -= dt;
+ }
+
+ if(player){
+  const px=(player.x+.5+
+   DIRS[player.dir][0]*Math.min(player.progress,1))*CS;
+
+  const py=(player.y+.5+
+   DIRS[player.dir][1]*Math.min(player.progress,1))*CS;
+
+  const k=1-Math.pow(.0005,dt);
+
+  cam.x+=(px-cam.x)*k;
+  cam.y+=(py-cam.y)*k;
+ }
+
+ for(const p of particles){
+  p.x+=p.vx*dt;
+  p.y+=p.vy*dt;
+  p.life-=dt;
+ }
+
+ particles=particles.filter(p=>p.life>0);
+
+ for(const p of popups)p.t+=dt;
+ popups=popups.filter(p=>p.t<1.4);
 }
 
-// ---------- drawing ----------
-function rr(x, y, w, h, r){
-  ctx.beginPath();
-  if(ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+// ================= DRAWING =================
+
+function roundRect(x,y,w,h,r){
+ ctx.beginPath();
+
+ if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);
+ else ctx.rect(x,y,w,h);
 }
 
 function drawHead(e){
-  const pr = Math.min(e.prog, 1);
-  const x = (e.cx + .5 + DIRS[e.dir][0]*pr) * CS, y = (e.cy + .5 + DIRS[e.dir][1]*pr) * CS;
-  const P = PAL[e.id], r = CS * .42;
-  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(x, y + r + 6, r, r*.55, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = P.side; rr(x - r, y - r + 6, r*2, r*2, 11); ctx.fill();
-  ctx.fillStyle = P.top;  rr(x - r, y - r,     r*2, r*2, 11); ctx.fill();
-  const ex = DIRS[e.dir][0], ey = DIRS[e.dir][1];
-  for(const s of [-1, 1]){
-    const ox = ey !== 0 ? s * r*.42 : ex * r*.28, oy = ey !== 0 ? ey * r*.28 : s * r*.42;
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + ox, y + oy, r*.28, 0, 7); ctx.fill();
-    ctx.fillStyle = '#10243a'; ctx.beginPath(); ctx.arc(x + ox + ex*3, y + oy + ey*3, r*.14, 0, 7); ctx.fill();
-  }
-  if(e === player){
-    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 3;
-    rr(x - r - 5, y - r - 5, r*2 + 10, r*2 + 10, 14); ctx.stroke();
-  }
-  ctx.font = 'bold 15px "Trebuchet MS",sans-serif'; ctx.textAlign = 'center';
-  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.strokeText(e.name, x, y - r - 12);
-  ctx.fillStyle = '#fff'; ctx.fillText(e.name, x, y - r - 12);
-}
+ const pr=Math.min(e.progress,1);
 
-function draw(){
-  ctx.setTransform(1,0,0,1,0,0);
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#39b4f2'); g.addColorStop(1, '#1b7fd1');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+ const x=(e.x+.5+DIRS[e.dir][0]*pr)*CS;
+ const y=(e.y+.5+DIRS[e.dir][1]*pr)*CS;
 
-  ctx.setTransform(S, 0, 0, S, W/2 - cam.x*S, H/2 - cam.y*S);
-  const vw = W / S / 2, vh = H / S / 2;
-  const x0 = Math.max(0, Math.floor((cam.x - vw)/CS) - 1), x1 = Math.min(N-1, Math.ceil((cam.x + vw)/CS) + 1);
-  const y0 = Math.max(0, Math.floor((cam.y - vh)/CS) - 1), y1 = Math.min(N-1, Math.ceil((cam.y + vh)/CS) + 1);
+ const P=COLORS[e.id];
+ const r=CS*.42;
 
-  // map floor
-  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(-6, 8, N*CS + 12, N*CS + 12);
-  ctx.fillStyle = '#e6f8ff'; ctx.fillRect(0, 0, N*CS, N*CS);
-  ctx.strokeStyle = 'rgba(40,120,190,.10)'; ctx.lineWidth = 1; ctx.beginPath();
-  for(let x = x0; x <= x1 + 1; x++){ ctx.moveTo(x*CS, y0*CS); ctx.lineTo(x*CS, (y1+1)*CS); }
-  for(let y = y0; y <= y1 + 1; y++){ ctx.moveTo(x0*CS, y*CS); ctx.lineTo((x1+1)*CS, y*CS); }
+ ctx.fillStyle="rgba(0,0,0,.18)";
+ ctx.beginPath();
+ ctx.ellipse(x,y+r+6,r,r*.55,0,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle=P.side;
+ roundRect(x-r,y-r+6,r*2,r*2,11);
+ ctx.fill();
+
+ ctx.fillStyle=P.top;
+ roundRect(x-r,y-r,r*2,r*2,11);
+ ctx.fill();
+
+ const ex=DIRS[e.dir][0];
+ const ey=DIRS[e.dir][1];
+
+ for(const s of [-1,1]){
+  const ox=ey!==0?s*r*.42:ex*r*.28;
+  const oy=ey!==0?ey*r*.28:s*r*.42;
+
+  ctx.fillStyle="white";
+  ctx.beginPath();
+  ctx.arc(x+ox,y+oy,r*.28,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle="#10243a";
+  ctx.beginPath();
+  ctx.arc(x+ox+ex*3,y+oy+ey*3,r*.14,0,Math.PI*2);
+  ctx.fill();
+ }
+
+ if(e===player){
+  ctx.strokeStyle="white";
+  ctx.lineWidth=3;
+  roundRect(x-r-5,y-r-5,r*2+10,r*2+10,14);
   ctx.stroke();
+ }
 
-  // territory: depth pass then top pass
-  for(let pass = 0; pass < 2; pass++){
-    let last = 0;
-    for(let y = y0; y <= y1; y++) for(let x = x0; x <= x1; x++){
-      const o = owner[y*N + x];
-      if(!o) continue;
-      if(o !== last){ ctx.fillStyle = pass ? PAL[o].top : PAL[o].side; last = o; }
-      ctx.fillRect(x*CS, y*CS + (pass ? 0 : 8), CS + .6, CS + .6);
-    }
-  }
-  // trails
-  for(let y = y0; y <= y1; y++) for(let x = x0; x <= x1; x++){
-    const t = trail[y*N + x];
-    if(!t) continue;
-    ctx.fillStyle = PAL[t].trail;
-    rr(x*CS + 7, y*CS + 7, CS - 14, CS - 14, 8); ctx.fill();
-  }
-  for(const e of ents) if(e.alive) drawHead(e);
-  for(const p of particles){
-    ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.color;
-    ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
-  }
-  ctx.globalAlpha = 1;
-
-  drawHUD();
+ ctx.font='bold 15px Trebuchet MS';
+ ctx.textAlign="center";
+ ctx.lineWidth=4;
+ ctx.strokeStyle="rgba(0,0,0,.5)";
+ ctx.strokeText(e.name,x,y-r-12);
+ ctx.fillStyle="white";
+ ctx.fillText(e.name,x,y-r-12);
 }
+
+// ================= HUD =================
 
 function drawHUD(){
-  ctx.setTransform(1,0,0,1,0,0);
-  const top = 26*U;
-  // progress bar
-  const bx = 18*U, bw = W - 36*U - 22*U, by = top, bh = 16*U;
-  ctx.fillStyle = 'rgba(15,40,90,.55)'; rr(bx, by, bw, bh, 8*U); ctx.fill();
-  const f = Math.min(1, pct(player) / WIN);
-  if(f > 0){ ctx.fillStyle = PAL[1].top; rr(bx, by, Math.max(bh, bw*f), bh, 8*U); ctx.fill(); }
-  ctx.font = (20*U) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('\u{1F451}', bx + bw + 12*U, by + bh/2);
-  ctx.font = 'bold ' + (12*U) + 'px "Trebuchet MS",sans-serif'; ctx.fillStyle = '#fff';
-  ctx.fillText(pct(player).toFixed(0) + '%', bx + Math.max(bh, bw*f) - 16*U > bx + 14*U ? bx + Math.max(bh, bw*f) - 16*U : bx + 14*U, by + bh/2 + 1);
+ ctx.setTransform(1,0,0,1,0,0);
 
-  // kills
-  ctx.fillStyle = 'rgba(15,40,90,.55)'; rr(18*U, top + 30*U, 70*U, 32*U, 16*U); ctx.fill();
-  ctx.font = (18*U) + 'px sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
-  ctx.fillText('\u{1F480}', 26*U, top + 47*U);
-  ctx.font = 'bold ' + (18*U) + 'px "Trebuchet MS",sans-serif';
-  ctx.fillText(player.kills, 54*U, top + 47*U);
+ const top=26*U;
+ const bx=18*U;
+ const bw=W-58*U;
+ const by=top;
+ const bh=16*U;
 
-  // leaderboard
-  const lb = ents.filter(e => counts[e.id] > 0).sort((a, b) => counts[b.id] - counts[a.id]).slice(0, 3);
-  lb.forEach((e, i) => {
-    const y = top + 30*U + i * 30*U, w = 116*U, x = W - w - 18*U;
-    ctx.fillStyle = PAL[e.id].top; rr(x, y, w, 26*U, 8*U); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.arc(x + 14*U, y + 13*U, 9*U, 0, 7); ctx.fill();
-    ctx.fillStyle = PAL[e.id].side; ctx.font = 'bold ' + (11*U) + 'px "Trebuchet MS",sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(i + 1, x + 14*U, y + 14*U);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold ' + (14*U) + 'px "Trebuchet MS",sans-serif'; ctx.textAlign = 'right';
-    ctx.fillText(pct(e).toFixed(2) + '%', x + w - 8*U, y + 14*U);
-  });
+ ctx.fillStyle="rgba(15,40,90,.55)";
+ roundRect(bx,by,bw,bh,8*U);
+ ctx.fill();
 
-  // minimap
-  if(mmT <= 0){
-    mmT = .2;
-    const d = mmData.data;
-    for(let i = 0; i < N*N; i++){
-      const o = owner[i], j = i*4;
-      if(o){ const c = PAL[o].rgb; d[j] = c[0]; d[j+1] = c[1]; d[j+2] = c[2]; d[j+3] = 255; }
-      else { d[j] = 230; d[j+1] = 248; d[j+2] = 255; d[j+3] = 235; }
-    }
-    mmx.putImageData(mmData, 0, 0);
+ const f=Math.min(1,pct(player)/WIN);
+
+ if(f>0){
+  ctx.fillStyle=COLORS[1].top;
+  roundRect(bx,by,Math.max(bh,bw*f),bh,8*U);
+  ctx.fill();
+ }
+
+ ctx.font=(20*U)+"px sans-serif";
+ ctx.textAlign="center";
+ ctx.fillStyle="white";
+ ctx.fillText("👑",W-28*U,by+bh/2);
+
+ ctx.font="bold "+(13*U)+"px sans-serif";
+ ctx.fillText(pct(player).toFixed(0)+"%",bx+30*U,by+bh/2);
+
+ // Kills
+ ctx.fillStyle="rgba(15,40,90,.65)";
+ roundRect(18*U,top+30*U,90*U,32*U,12*U);
+ ctx.fill();
+
+ ctx.font=(17*U)+"px sans-serif";
+ ctx.textAlign="left";
+ ctx.fillStyle="white";
+ ctx.fillText("☠ "+player.kills,29*U,top+51*U);
+
+ // Leaderboard
+ const lb=players
+  .filter(e=>counts[e.id]>0)
+  .sort((a,b)=>counts[b.id]-counts[a.id])
+  .slice(0,3);
+
+ lb.forEach((e,i)=>{
+  const x=W-134*U;
+  const y=top+30*U+i*30*U;
+
+  ctx.fillStyle=COLORS[e.id].top;
+  roundRect(x,y,116*U,26*U,8*U);
+  ctx.fill();
+
+  ctx.fillStyle="white";
+  ctx.font="bold "+(13*U)+"px sans-serif";
+  ctx.textAlign="right";
+  ctx.fillText(pct(e).toFixed(1)+"%",x+108*U,y+18*U);
+ });
+
+ // Minimap
+ const ms=100*U;
+ const mx=16*U;
+ const my=H-ms-22*U;
+
+ ctx.fillStyle="rgba(255,255,255,.4)";
+ roundRect(mx-4*U,my-4*U,ms+8*U,ms+8*U,12*U);
+ ctx.fill();
+
+ const map=document.createElement("canvas");
+ map.width=N;
+ map.height=N;
+
+ const mctx=map.getContext("2d");
+ const img=mctx.createImageData(N,N);
+
+ for(let i=0;i<N*N;i++){
+  const o=owner[i];
+  const j=i*4;
+
+  if(o){
+   const c=COLORS[o].top;
+   const n=parseInt(c.slice(1),16);
+
+   img.data[j]=n>>16&255;
+   img.data[j+1]=n>>8&255;
+   img.data[j+2]=n&255;
+  }else{
+   img.data[j]=230;
+   img.data[j+1]=248;
+   img.data[j+2]=255;
   }
-  const ms = 104*U, mx = 16*U, my = H - ms - 16*U - 10*U;
-  ctx.fillStyle = 'rgba(255,255,255,.35)'; rr(mx - 4*U, my - 4*U, ms + 8*U, ms + 8*U, 14*U); ctx.fill();
-  ctx.save(); rr(mx, my, ms, ms, 10*U); ctx.clip();
-  ctx.imageSmoothingEnabled = false; ctx.drawImage(mm, mx, my, ms, ms);
-  ctx.restore();
-  for(const e of ents) if(e.alive){
-    ctx.fillStyle = e === player ? '#fff' : PAL[e.id].side;
-    ctx.beginPath(); ctx.arc(mx + (e.cx + .5)/N*ms, my + (e.cy + .5)/N*ms, (e === player ? 4 : 2.6)*U, 0, 7); ctx.fill();
-  }
 
-  // popups
-  popups.forEach((p, i) => {
-    const k = p.t < .18 ? p.t / .18 : 1, a = p.t > 1 ? Math.max(0, 1.4 - p.t) / .4 : 1;
-    ctx.globalAlpha = a;
-    ctx.font = '900 ' + (36*U*(0.7 + .3*k)) + 'px "Trebuchet MS",sans-serif'; ctx.textAlign = 'center';
-    const y = H * .27 + i * 44*U - p.t * 12*U;
-    ctx.lineWidth = 7*U; ctx.strokeStyle = '#c24f00'; ctx.lineJoin = 'round'; ctx.strokeText(p.text, W/2, y);
-    ctx.fillStyle = '#fff3c4'; ctx.fillText(p.text, W/2, y);
-  });
-  ctx.globalAlpha = 1;
+  img.data[j+3]=255;
+ }
+
+ mctx.putImageData(img,0,0);
+
+ ctx.imageSmoothingEnabled=false;
+ ctx.drawImage(map,mx,my,ms,ms);
+ ctx.imageSmoothingEnabled=true;
+
+ for(const e of players){
+  if(!e.alive)continue;
+
+  ctx.fillStyle=e===player?"white":COLORS[e.id].side;
+  ctx.beginPath();
+  ctx.arc(
+   mx+(e.x+.5)/N*ms,
+   my+(e.y+.5)/N*ms,
+   3*U,0,Math.PI*2
+  );
+  ctx.fill();
+ }
+
+ // Popups
+ popups.forEach((p,i)=>{
+  ctx.globalAlpha=Math.max(0,1-p.t/1.4);
+  ctx.font="900 "+(32*U)+"px Trebuchet MS";
+  ctx.textAlign="center";
+  ctx.lineWidth=6*U;
+  ctx.strokeStyle="#c24f00";
+  ctx.strokeText(p.text,W/2,H*.28+i*40*U);
+  ctx.fillStyle="#fff3c4";
+  ctx.fillText(p.text,W/2,H*.28+i*40*U);
+ });
+
+ ctx.globalAlpha=1;
 }
 
-// ---------- input ----------
-const KEYS = {ArrowRight:0, ArrowDown:1, ArrowLeft:2, ArrowUp:3, d:0, s:1, a:2, w:3, D:0, S:1, A:2, W:3};
+// ================= MAIN DRAW =================
+
+function draw(){
+ ctx.setTransform(1,0,0,1,0,0);
+
+ const bg=ctx.createLinearGradient(0,0,0,H);
+ bg.addColorStop(0,"#39b4f2");
+ bg.addColorStop(1,"#1b7fd1");
+
+ ctx.fillStyle=bg;
+ ctx.fillRect(0,0,W,H);
+
+ if(!player)return;
+
+ ctx.setTransform(
+  S,0,0,S,
+  W/2-cam.x*S,
+  H/2-cam.y*S
+ );
+
+ const vw=W/S/2;
+ const vh=H/S/2;
+
+ const x0=Math.max(0,Math.floor((cam.x-vw)/CS)-1);
+ const x1=Math.min(N-1,Math.ceil((cam.x+vw)/CS)+1);
+ const y0=Math.max(0,Math.floor((cam.y-vh)/CS)-1);
+ const y1=Math.min(N-1,Math.ceil((cam.y+vh)/CS)+1);
+
+ // Map
+ ctx.fillStyle="#e6f8ff";
+ ctx.fillRect(0,0,N*CS,N*CS);
+
+ ctx.strokeStyle="rgba(40,120,190,.10)";
+ ctx.lineWidth=1;
+ ctx.beginPath();
+
+ for(let x=x0;x<=x1+1;x++){
+  ctx.moveTo(x*CS,y0*CS);
+  ctx.lineTo(x*CS,(y1+1)*CS);
+ }
+
+ for(let y=y0;y<=y1+1;y++){
+  ctx.moveTo(x0*CS,y*CS);
+  ctx.lineTo((x1+1)*CS,y*CS);
+ }
+
+ ctx.stroke();
+
+ // Territory
+ for(let y=y0;y<=y1;y++){
+  for(let x=x0;x<=x1;x++){
+   const o=owner[y*N+x];
+
+   if(o){
+    ctx.fillStyle=COLORS[o].side;
+    ctx.fillRect(x*CS,y*CS+6,CS,CS);
+
+    ctx.fillStyle=COLORS[o].top;
+    ctx.fillRect(x*CS,y*CS,CS,CS);
+   }
+
+   const t=trail[y*N+x];
+
+   if(t){
+    ctx.fillStyle=COLORS[t].trail;
+    roundRect(x*CS+6,y*CS+6,CS-12,CS-12,8);
+    ctx.fill();
+   }
+  }
+ }
+
+ // Players
+ for(const e of players){
+  if(e.alive)drawHead(e);
+ }
+
+ // Particles
+ for(const p of particles){
+  ctx.globalAlpha=Math.max(0,p.life);
+  ctx.fillStyle=p.color;
+  ctx.fillRect(p.x-4,p.y-4,8,8);
+ }
+
+ ctx.globalAlpha=1;
+
+ drawHUD();
+}
+
+// ================= CONTROLS =================
+
+const KEYS={
+ ArrowRight:0,ArrowDown:1,ArrowLeft:2,ArrowUp:3,
+ d:0,s:1,a:2,w:3,
+ D:0,S:1,A:2,W:3
+};
+
 function pushDir(d){
-  if(state !== 'play') return;
-  const last = player.q.length ? player.q[player.q.length - 1] : player.dir;
-  if(d === last) return;
-  if(player.q.length < 2) player.q.push(d);
+ if(state!=="play"||!player)return;
+
+ const last=player.queue.length?
+  player.queue[player.queue.length-1]:player.dir;
+
+ if(d===last)return;
+
+ if(player.queue.length<2){
+  player.queue.push(d);
+ }
 }
-addEventListener('keydown', ev => {
-  if(ev.key in KEYS){ pushDir(KEYS[ev.key]); ev.preventDefault(); }
-});
-let down = false, px0 = 0, py0 = 0;
-cv.addEventListener('pointerdown', ev => { down = true; px0 = ev.clientX; py0 = ev.clientY; });
-cv.addEventListener('pointermove', ev => {
-  if(!down) return;
-  const dx = ev.clientX - px0, dy = ev.clientY - py0;
-  if(Math.hypot(dx, dy) > 16){
-    pushDir(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3));
-    px0 = ev.clientX; py0 = ev.clientY;
-  }
-});
-addEventListener('pointerup', () => { down = false; });
-addEventListener('pointercancel', () => { down = false; });
 
-btn.addEventListener('click', async () => {
-  beep(440, .1, 'triangle', .06);
-  await crazySDKInitPromise;
-  newGame();
-  gameplayStart();
+addEventListener("keydown",ev=>{
+ if(ev.key in KEYS){
+  pushDir(KEYS[ev.key]);
+  ev.preventDefault();
+ }
 });
 
-// ---------- main loop ----------
-let last = performance.now();
+let down=false;
+let px0=0,py0=0;
+
+cv.addEventListener("pointerdown",ev=>{
+ down=true;
+ px0=ev.clientX;
+ py0=ev.clientY;
+});
+
+cv.addEventListener("pointermove",ev=>{
+ if(!down)return;
+
+ const dx=ev.clientX-px0;
+ const dy=ev.clientY-py0;
+
+ if(Math.hypot(dx,dy)>16){
+  pushDir(
+   Math.abs(dx)>Math.abs(dy)?
+    (dx>0?0:2):
+    (dy>0?1:3)
+  );
+
+  px0=ev.clientX;
+  py0=ev.clientY;
+ }
+});
+
+addEventListener("pointerup",()=>down=false);
+addEventListener("pointercancel",()=>down=false);
+
+// ================= PLAY BUTTON =================
+
+// FIXED: no undefined SDK promise or gameplayStart call
+btn.addEventListener("click",()=>{
+ beep(440,.1);
+ newGame();
+});
+
+// ================= GAME LOOP =================
+
+let last=performance.now();
+
 function frame(now){
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
-  if(player) update(dt);
-  if(player) draw();
-  else { ctx.fillStyle = '#2a9fe0'; ctx.fillRect(0, 0, W, H); }
-  requestAnimationFrame(frame);
+ const dt=Math.min(.05,(now-last)/1000);
+ last=now;
+
+ if(player){
+  update(dt);
+  draw();
+ }else{
+  ctx.fillStyle="#2a9fe0";
+  ctx.fillRect(0,0,W,H);
+ }
+
+ requestAnimationFrame(frame);
 }
-// menu backdrop: a running demo map behind the title
-newGame(); state = 'menu'; overlay.classList.remove('hide');
+
+// Initial menu
+newGame();
+state="menu";
+overlay.classList.remove("hide");
+
+title.textContent="COLOR RUSH";
+msg.textContent=
+ "Swipe or use arrow keys / WASD to move. "+
+ "Leave your land, draw a loop and return home to capture the area.";
+
+btn.textContent="PLAY";
+
 requestAnimationFrame(frame);
+
 })();
 </script>
 </body>
